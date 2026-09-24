@@ -1,0 +1,246 @@
+openapi: 3.0.3
+info:
+  title: E-commerce Platform API
+  version: 1.0.0
+  description: |
+    REST API for the production-grade e-commerce platform. Session-based auth via
+    NextAuth (JWT cookie). Admin/staff-only endpoints are marked accordingly.
+servers:
+  - url: http://localhost:3000/api
+tags:
+  - name: Auth
+  - name: Products
+  - name: Cart
+  - name: Checkout
+  - name: Orders
+  - name: Admin
+
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new customer account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password]
+              properties:
+                name: { type: string, example: Jane Doe }
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+      responses:
+        '201': { description: Account created }
+        '400': { description: Validation error }
+        '409': { description: Email already registered }
+        '429': { description: Rate limited }
+
+  /products:
+    get:
+      tags: [Products]
+      summary: List products (cursor-paginated, filterable, cached)
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: category, in: query, schema: { type: string } }
+        - { name: minPrice, in: query, schema: { type: integer } }
+        - { name: maxPrice, in: query, schema: { type: integer } }
+        - { name: sort, in: query, schema: { type: string, enum: [newest, price_asc, price_desc] } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, default: 12, maximum: 50 } }
+      responses:
+        '200':
+          description: Paginated product list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Product' } }
+                  nextCursor: { type: string, nullable: true }
+    post:
+      tags: [Products]
+      summary: Create a product (STAFF or ADMIN)
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateProductInput' }
+      responses:
+        '201': { description: Product created }
+        '401': { description: Not authenticated }
+        '403': { description: Insufficient role }
+
+  /products/{id}:
+    get:
+      tags: [Products]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: Product detail }
+        '404': { description: Not found }
+    patch:
+      tags: [Products]
+      summary: Update a product (STAFF or ADMIN)
+      security: [{ sessionCookie: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: Updated product }
+    delete:
+      tags: [Products]
+      summary: Soft-delete a product (ADMIN only)
+      security: [{ sessionCookie: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '204': { description: Deleted }
+
+  /cart:
+    get:
+      tags: [Cart]
+      summary: Get the current user's cart
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Cart contents }
+    post:
+      tags: [Cart]
+      summary: Add an item to the cart
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [productId, quantity]
+              properties:
+                productId: { type: string }
+                quantity: { type: integer, minimum: 1, maximum: 99 }
+      responses:
+        '200': { description: Updated cart }
+        '409': { description: Insufficient stock }
+    patch:
+      tags: [Cart]
+      summary: Update an item's quantity (0 removes it)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Updated cart }
+    delete:
+      tags: [Cart]
+      summary: Remove an item from the cart
+      security: [{ sessionCookie: [] }]
+      parameters: [{ name: productId, in: query, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: Updated cart }
+
+  /checkout:
+    post:
+      tags: [Checkout]
+      summary: Create an order + Stripe PaymentIntent from the current cart
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [shippingAddress]
+              properties:
+                shippingAddress: { $ref: '#/components/schemas/Address' }
+      responses:
+        '200':
+          description: Order created, ready for payment confirmation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  orderId: { type: string }
+                  orderNumber: { type: string }
+                  totalCents: { type: integer }
+                  clientSecret: { type: string }
+        '400': { description: Empty cart or validation error }
+        '409': { description: Insufficient stock for one or more items }
+        '429': { description: Rate limited }
+
+  /webhooks/stripe:
+    post:
+      tags: [Checkout]
+      summary: Stripe webhook receiver (signature-verified)
+      responses:
+        '200': { description: Event processed }
+        '400': { description: Invalid signature }
+
+  /orders:
+    get:
+      tags: [Orders]
+      summary: List the current user's orders
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Order list }
+
+  /orders/{id}:
+    get:
+      tags: [Orders]
+      summary: Get an order by id (owner or admin)
+      security: [{ sessionCookie: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: Order detail }
+        '403': { description: Not your order }
+        '404': { description: Not found }
+
+  /admin/products:
+    get:
+      tags: [Admin]
+      summary: List all products including inactive (STAFF or ADMIN)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Full product list }
+
+  /admin/inventory:
+    get:
+      tags: [Admin]
+      summary: List products at or below their low-stock threshold
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Low-stock report }
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: next-auth.session-token
+  schemas:
+    Product:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        slug: { type: string }
+        description: { type: string }
+        priceCents: { type: integer }
+        images: { type: array, items: { type: string } }
+        category: { type: object, nullable: true }
+        inventory: { type: object, nullable: true }
+    CreateProductInput:
+      type: object
+      required: [name, description, priceCents, images, quantityAvailable]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        priceCents: { type: integer }
+        images: { type: array, items: { type: string, format: uri } }
+        categoryId: { type: string }
+        quantityAvailable: { type: integer }
+    Address:
+      type: object
+      required: [line1, city, state, postal, country]
+      properties:
+        line1: { type: string }
+        line2: { type: string }
+        city: { type: string }
+        state: { type: string }
+        postal: { type: string }
+        country: { type: string, minLength: 2, maxLength: 2 }

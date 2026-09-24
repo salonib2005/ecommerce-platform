@@ -1,0 +1,28 @@
+name: Deploy
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ secrets.REGISTRY_URL }}
+          username: ${{ secrets.REGISTRY_USERNAME }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
+      - uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: ${{ secrets.REGISTRY_URL }}/ecommerce-platform:${{ github.ref_name }}
+      # Replace with your actual deploy step: SSH, ECS/Fargate update, Kubernetes rollout, etc.
+      - name: Run database migrations
+        run: echo "ssh into host or use a job runner to run: npx prisma migrate deploy"
+      - name: Trigger rollout
+        run: echo "kubectl rollout restart deployment/ecommerce-platform (placeholder)"
