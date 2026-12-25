@@ -124,6 +124,4 @@ multi-region DB replicas, a full admin CMS, or SOC2-grade audit logging. The arc
 (services layer, cache-aside pattern, transactional inventory, webhook-driven payment state)
 is built so those can be added without a rewrite.
 
-## License
 
-MIT — use this as a starting point for your own project.
